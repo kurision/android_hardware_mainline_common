@@ -82,6 +82,14 @@ struct Properties {
         // Black level of a raw Bayer sensor, in its bit depth (e.g. 64 of
         // 1023 at 10 bit) for the software ISP.
         std::optional<int> black_level;
+        // The lens' focal length in micrometres, and the size of a pixel of
+        // the largest capture size in nanometres: tell apart the lenses of
+        // several cameras facing the same way.
+        std::optional<int> focal_length_um;
+        std::optional<int> pixel_size_nm;
+        // Lens positions auto focus uses: far and near end.
+        std::optional<int> focus_far;
+        std::optional<int> focus_near;
     };
 
     static Properties Load();

@@ -51,14 +51,16 @@ bool SameInterval(const Fraction& a, const Fraction& b) {
 
 CaptureStream::CaptureStream(std::unique_ptr<VideoDevice> device,
                              std::unique_ptr<PipelineController> pipeline,
-                             std::optional<int> black_level)
+                             std::optional<int> black_level,
+                             const AutoFocus::Limits& focus_limits)
     : device_(std::move(device)),
       pipeline_(std::move(pipeline)),
       sensor_(pipeline_ != nullptr ? pipeline_->sensor()
                                    : static_cast<ControlDevice*>(device_.get())),
       controls_(sensor_),
       isp_(black_level),
-      isp_3a_(sensor_) {}
+      isp_3a_(sensor_),
+      auto_focus_(pipeline_ != nullptr ? pipeline_->lens() : nullptr, focus_limits) {}
 
 CaptureStream::~CaptureStream() {
     Stop();
@@ -104,7 +106,10 @@ Result<void> CaptureStream::Prepare(const RequestSettings& settings) {
         if (auto started = device_->StartStreaming(kPipelineMaxDepth); !started.ok()) {
             return started.error();
         }
-        if (raw_) isp_3a_.Start();
+        if (raw_) {
+            isp_3a_.Start();
+            auto_focus_.Start();
+        }
         LOG(INFO) << device_->Info().name << ": capturing " << FourccToString(mode_.fourcc) << " "
                   << frame_size_.width << "x" << frame_size_.height << " at "
                   << target.denominator / std::max(target.numerator, 1u) << " fps";
@@ -114,10 +119,13 @@ Result<void> CaptureStream::Prepare(const RequestSettings& settings) {
     controls_.SetAeLock(settings.ae_lock);
     controls_.SetAwbLock(settings.awb_lock);
     isp_3a_.SetLocks(settings.ae_lock, settings.awb_lock);
+    isp_.SetFocusWindow(settings.focus_window.value_or(SoftIsp::kCenterWindow));
+    auto_focus_.SetRequest(settings.af_mode, settings.af_trigger);
     return {};
 }
 
-Result<int64_t> CaptureStream::Capture(I420Image* image, int64_t not_before_ns) {
+Result<int64_t> CaptureStream::Capture(I420Image* image, int64_t not_before_ns,
+                                       int max_scale) {
     if (!format_.has_value() || !device_->IsStreaming()) {
         return Error(EINVAL) << device_->Info().name << ": not streaming";
     }
@@ -139,9 +147,13 @@ Result<int64_t> CaptureStream::Capture(I420Image* image, int64_t not_before_ns) 
             continue;
         }
 
-        const bool converted = raw_ ? isp_.Process(*format_, *frame, isp_3a_.params(), image)
+        const bool converted = raw_ ? isp_.Process(*format_, *frame, isp_3a_.params(), image,
+                                                  max_scale)
                                     : ConvertToI420(*format_, *frame, image);
-        if (raw_ && converted) isp_3a_.Update(isp_.stats());
+        if (raw_ && converted) {
+            isp_3a_.Update(isp_.stats());
+            auto_focus_.Update(isp_.stats());
+        }
         int64_t timestamp = Now(CLOCK_BOOTTIME);
         if (frame->timestamp_ns > 0) {
             // V4L2 uses CLOCK_MONOTONIC, Android CLOCK_BOOTTIME.

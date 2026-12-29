@@ -33,6 +33,8 @@ class PipelineController {
 
     // The sensor, for exposure / white balance and other camera controls.
     ControlDevice* sensor() { return sensor_.get(); }
+    // The focus motor, null without one.
+    ControlDevice* lens() { return lens_.get(); }
 
   private:
     PipelineController(std::shared_ptr<const MediaPipeline> pipeline, DeviceOpeners open,
@@ -45,6 +47,7 @@ class PipelineController {
     const DeviceOpeners open_;
     std::unique_ptr<MediaDevice> media_;
     std::unique_ptr<SubDevice> sensor_;
+    std::unique_ptr<SubDevice> lens_;
     // Intermediate stages, by device node, opened when first needed.
     std::map<std::string, std::unique_ptr<SubDevice>> stages_;
 };

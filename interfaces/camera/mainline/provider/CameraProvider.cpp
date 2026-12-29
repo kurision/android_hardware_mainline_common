@@ -90,9 +90,10 @@ bool CameraProvider::Rescan() {
             it = cameras_.erase(it);
         }
 
-        // New cameras, internal ones first (back before front, as apps
-        // expect camera 0 to face back) and in a stable order so that their
-        // IDs do not depend on the probe order.
+        // New cameras, internal ones first and in a stable order so that
+        // their IDs do not depend on the probe order. As apps expect, camera
+        // 0 is the main back and 1 the main front camera; further ones of
+        // either side (tele, wide) come after both.
         std::vector<CameraCandidate> added;
         for (auto& candidate : result.cameras) {
             if (cameras_.count(candidate.key) == 0) added.push_back(std::move(candidate));
@@ -103,6 +104,12 @@ bool CameraProvider::Rescan() {
                       if (a.internal && a.facing != b.facing) return a.facing == Facing::kBack;
                       return a.key < b.key;
                   });
+        const auto front = std::find_if(added.begin(), added.end(), [](const auto& candidate) {
+            return candidate.internal && candidate.facing == Facing::kFront;
+        });
+        if (front != added.end() && front - added.begin() > 1) {
+            std::rotate(added.begin() + 1, front, front + 1);
+        }
         for (auto& candidate : added) {
             auto flash = candidate.flash_leds.empty() ? nullptr : Flash::Open(candidate.flash_leds);
             auto description = CameraDescription::Create(candidate, flash ? flash->max_level() : 0);

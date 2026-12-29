@@ -7,10 +7,12 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "convert/Image.h"
 #include "device/CameraDescription.h"
+#include "isp/SoftIsp.h"
 #include "utils/Metadata.h"
 
 namespace aidl::android::hardware::camera::mainline {
@@ -23,6 +25,12 @@ struct RequestSettings {
     bool awb_lock = false;
     // BLACK or SOLID_COLOR test pattern: output black frames.
     bool black = false;
+
+    // ANDROID_CONTROL_AF_MODE, ANDROID_CONTROL_AF_TRIGGER, and the first AF
+    // region, if one is set.
+    uint8_t af_mode = 0;
+    uint8_t af_trigger = 0;
+    std::optional<IspWindow> focus_window;
 
     // For the flash: ANDROID_CONTROL_AE_MODE, ANDROID_FLASH_MODE,
     // ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER, and whether the capture intent

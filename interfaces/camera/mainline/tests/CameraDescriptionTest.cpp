@@ -9,6 +9,7 @@
 #include <set>
 #include <tuple>
 
+#include <aidl/android/hardware/camera/metadata/RequestAvailableDynamicRangeProfilesMap.h>
 #include <aidl/android/hardware/graphics/common/Dataspace.h>
 #include <aidl/android/hardware/graphics/common/PixelFormat.h>
 #include <gtest/gtest.h>
@@ -20,6 +21,7 @@
 namespace aidl::android::hardware::camera::mainline {
 namespace {
 
+using ::aidl::android::hardware::camera::metadata::RequestAvailableDynamicRangeProfilesMap;
 using ::aidl::android::hardware::graphics::common::Dataspace;
 using ::aidl::android::hardware::graphics::common::PixelFormat;
 using device::Stream;
@@ -57,6 +59,8 @@ Stream MakeStream(int id, int width, int height, PixelFormat format,
     stream.rotation = StreamRotation::ROTATION_0;
     stream.groupId = -1;
     stream.colorSpace = -1;
+    stream.dynamicRangeProfile = RequestAvailableDynamicRangeProfilesMap::
+            ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD;
     return stream;
 }
 

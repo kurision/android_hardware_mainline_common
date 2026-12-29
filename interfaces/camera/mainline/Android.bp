@@ -67,6 +67,7 @@ cc_library_static {
         "device/StreamPlanner.cpp",
         "flash/Flash.cpp",
         "flash/FlashLed.cpp",
+        "isp/AutoFocus.cpp",
         "isp/BayerFormat.cpp",
         "isp/Isp3A.cpp",
         "isp/SoftIsp.cpp",

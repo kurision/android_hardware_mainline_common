@@ -219,6 +219,57 @@ TEST_F(ScaleTest, ToPlanarAndSemiPlanar) {
     EXPECT_FALSE(ScaleToYuv(source_, {0, 0, 16, 8}, out, odd, &scratch_));
 }
 
+// Large outputs are scaled in strips, which must not show. libyuv's rounded
+// step adds up over the rows, less so in strips: that makes for tiny
+// differences.
+TEST(ScaleStripsTest, SameAsInOneGo) {
+    I420Image source;
+    source.Resize(2592, 1944);
+    uint32_t seed = 1;
+    const auto fill = [&seed](uint8_t* data, size_t size) {
+        for (size_t i = 0; i < size; ++i) {
+            seed = seed * 1103515245 + 12345;
+            data[i] = seed >> 16;
+        }
+    };
+    fill(source.y(), static_cast<size_t>(source.y_stride()) * 1944);
+    fill(source.u(), static_cast<size_t>(source.uv_stride()) * 972);
+    fill(source.v(), static_cast<size_t>(source.uv_stride()) * 972);
+
+    I420Image scratch;
+    for (const Size size : {Size{1920, 1080}, Size{1280, 720}, Size{1440, 1080}}) {
+        const Rect crop = CenterCropToAspect({0, 0, 2592, 1944}, size);
+        const size_t pixels = static_cast<size_t>(size.width) * size.height;
+        std::vector<uint8_t> memory(pixels * 3 / 2);
+        uint8_t* const c = memory.data() + pixels;
+        ASSERT_TRUE(ScaleToYuv(source, crop, size,
+                               {memory.data(), c, c + 1, size.width, size.width, 2}, &scratch));
+
+        I420Image expected;
+        expected.Resize(size.width, size.height);
+        ScaleToI420(source, crop, &expected);
+        int difference = 0;
+        const auto compare = [&difference](uint8_t a, uint8_t b) {
+            difference = std::max(difference, std::abs(a - b));
+        };
+        for (int y = 0; y < size.height; ++y) {
+            for (int x = 0; x < size.width; ++x) {
+                compare(memory[static_cast<size_t>(y) * size.width + x],
+                        expected.y()[static_cast<size_t>(y) * expected.y_stride() + x]);
+            }
+        }
+        for (int y = 0; y < size.height / 2; ++y) {
+            for (int x = 0; x < size.width / 2; ++x) {
+                const size_t to = static_cast<size_t>(y) * size.width + 2 * x;
+                const size_t from = static_cast<size_t>(y) * expected.uv_stride() + x;
+                compare(c[to], expected.u()[from]);
+                compare(c[to + 1], expected.v()[from]);
+            }
+        }
+        EXPECT_LE(difference, 4) << size.width << "x" << size.height;
+    }
+}
+
 TEST_F(ScaleTest, ToRgba) {
     std::vector<uint8_t> rgba(4 * 4 * 4, 0);
     ASSERT_TRUE(ScaleToRgba(source_, {0, 0, 8, 8}, {4, 4}, {rgba.data(), 16}, &scratch_));

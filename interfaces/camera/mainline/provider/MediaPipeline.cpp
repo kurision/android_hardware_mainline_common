@@ -44,6 +44,20 @@ bool IsUsable(const Link& link) {
     return (link.flags & MEDIA_LNK_FL_ENABLED) || !(link.flags & MEDIA_LNK_FL_IMMUTABLE);
 }
 
+// Device node of the lens sub-device with an ancillary link from a sensor (the
+// "lens-focus" of the sensor's firmware node), or empty.
+std::string LinkedLens(const MediaTopology& topology, uint32_t sensor) {
+    for (const auto& link : topology.links) {
+        if ((link.flags & MEDIA_LNK_FL_LINK_TYPE) != MEDIA_LNK_FL_ANCILLARY_LINK) continue;
+        if (link.source != sensor) continue;
+        const auto* lens = topology.FindEntity(link.sink);
+        if (lens != nullptr && lens->function == MEDIA_ENT_F_LENS && !lens->devnode.empty()) {
+            return lens->devnode;
+        }
+    }
+    return "";
+}
+
 // Device nodes of the flash sub-devices with an ancillary link from a sensor
 // (the "flash-leds" of the sensor's firmware node).
 std::vector<std::string> LinkedFlashes(const MediaTopology& topology, uint32_t sensor) {
@@ -399,6 +413,10 @@ std::vector<MediaCamera> DiscoverMediaCameras(MediaDevice* media, const DeviceOp
             best->flash_subdevs = LinkedFlashes(topology, sensor.id);
             for (const auto& flash : best->flash_subdevs) {
                 LOG(INFO) << what << ": flash " << flash;
+            }
+            best->lens_subdev = LinkedLens(topology, sensor.id);
+            if (!best->lens_subdev.empty()) {
+                LOG(INFO) << what << ": lens " << best->lens_subdev;
             }
             camera.pipeline = std::move(best);
         }

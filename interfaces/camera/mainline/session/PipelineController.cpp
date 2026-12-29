@@ -36,8 +36,20 @@ Result<std::unique_ptr<PipelineController>> PipelineController::Open(
     if (!media.ok()) return media.error();
     auto sensor = open.subdev(pipeline->sensor_subdev);
     if (!sensor.ok()) return sensor.error();
-    return std::unique_ptr<PipelineController>(new PipelineController(
+    // Without its focus motor a camera still works.
+    std::unique_ptr<SubDevice> lens;
+    if (!pipeline->lens_subdev.empty()) {
+        auto opened = open.subdev(pipeline->lens_subdev);
+        if (opened.ok()) {
+            lens = std::move(*opened);
+        } else {
+            LOG(WARNING) << opened.error().message();
+        }
+    }
+    std::unique_ptr<PipelineController> controller(new PipelineController(
             std::move(pipeline), open, std::move(*media), std::move(*sensor)));
+    controller->lens_ = std::move(lens);
+    return controller;
 }
 
 PipelineController::PipelineController(std::shared_ptr<const MediaPipeline> pipeline,

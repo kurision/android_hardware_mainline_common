@@ -10,6 +10,10 @@
 #include <linux/videodev2.h>
 
 #include <algorithm>
+#include <array>
+#include <numeric>
+#include <thread>
+#include <vector>
 
 #include <android-base/logging.h>
 #include <libyuv/convert.h>
@@ -258,8 +262,11 @@ void ScaleToI420(const I420Image& source, const Rect& crop, I420Image* destinati
                       destination->height(), libyuv::kFilterBilinear);
 }
 
-bool ScaleToYuv(const I420Image& source, const Rect& crop, Size output,
-                const YuvDestination& destination, I420Image* scratch) {
+namespace {
+
+// Scales `crop` into `output` rows of a YUV buffer, on the calling thread.
+bool ScaleStripToYuv(const I420Image& source, const Rect& crop, Size output,
+                     const YuvDestination& destination, I420Image* scratch) {
     const int cw = (output.width + 1) / 2;
     const int ch = (output.height + 1) / 2;
 
@@ -273,10 +280,6 @@ bool ScaleToYuv(const I420Image& source, const Rect& crop, Size output,
                           libyuv::kFilterBilinear);
         return true;
     }
-    if (destination.c_step != 2) {
-        LOG(ERROR) << "unsupported chroma step " << destination.c_step;
-        return false;
-    }
 
     int ys, uvs;
     const Planes scaled = CropScale(source, crop, output, scratch, &ys, &uvs);
@@ -285,13 +288,63 @@ bool ScaleToYuv(const I420Image& source, const Rect& crop, Size output,
     if (destination.cr == destination.cb + 1) {  // NV12
         libyuv::MergeUVPlane(scaled.u, uvs, scaled.v, uvs, destination.cb, destination.c_stride, cw,
                              ch);
-    } else if (destination.cb == destination.cr + 1) {  // NV21
+    } else {  // NV21
         libyuv::MergeUVPlane(scaled.v, uvs, scaled.u, uvs, destination.cr, destination.c_stride, cw,
                              ch);
-    } else {
+    }
+    return true;
+}
+
+// Smaller outputs are not worth more threads.
+constexpr int kMinPixelsPerStrip = 256 * 1024;
+constexpr int kMaxStrips = 4;
+
+}  // namespace
+
+bool ScaleToYuv(const I420Image& source, const Rect& crop, Size output,
+                const YuvDestination& destination, I420Image* scratch) {
+    if (destination.c_step != 1 && destination.c_step != 2) {
+        LOG(ERROR) << "unsupported chroma step " << destination.c_step;
+        return false;
+    }
+    if (destination.c_step == 2 && destination.cr != destination.cb + 1 &&
+        destination.cb != destination.cr + 1) {
         LOG(ERROR) << "unsupported interleaved chroma layout";
         return false;
     }
+
+    // Large outputs are scaled in strips, one per thread. They start where an
+    // even output row meets an even source row, so that they are scaled as
+    // they would be in one go.
+    const int divisor = std::gcd(crop.height, output.height);
+    const int unit = divisor > 0 ? 2 * (output.height / divisor) : 0;
+    const int units = unit > 0 ? output.height / unit : 0;
+    const int strips =
+            std::clamp(std::min(output.width * output.height / kMinPixelsPerStrip, units), 1,
+                       kMaxStrips);
+    if (strips == 1) return ScaleStripToYuv(source, crop, output, destination, scratch);
+
+    const auto scale = [&](int begin, int end, I420Image* image) {
+        const int64_t top = static_cast<int64_t>(begin) * crop.height / output.height;
+        const int64_t bottom = static_cast<int64_t>(end) * crop.height / output.height;
+        const Rect part = {crop.x, crop.y + static_cast<int32_t>(top), crop.width,
+                           static_cast<int32_t>(bottom - top)};
+        YuvDestination to = destination;
+        to.y += static_cast<ptrdiff_t>(begin) * to.y_stride;
+        to.cb += static_cast<ptrdiff_t>(begin / 2) * to.c_stride;
+        to.cr += static_cast<ptrdiff_t>(begin / 2) * to.c_stride;
+        ScaleStripToYuv(source, part, {output.width, end - begin}, to, image);
+    };
+    std::array<I420Image, kMaxStrips - 1> images;
+    std::vector<std::thread> threads;
+    int begin = 0;
+    for (int i = 0; i < strips - 1; ++i) {
+        const int end = units * (i + 1) / strips * unit;
+        threads.emplace_back(scale, begin, end, &images[i]);
+        begin = end;
+    }
+    scale(begin, output.height, scratch);
+    for (auto& thread : threads) thread.join();
     return true;
 }
 

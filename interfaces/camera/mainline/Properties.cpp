@@ -66,6 +66,12 @@ std::optional<std::vector<std::string>> ParseLedNames(const std::string& value) 
     return names;
 }
 
+std::optional<int> ParsePositive(const std::string& value) {
+    int number;
+    if (!::android::base::ParseInt(value, &number, 1, 1'000'000)) return std::nullopt;
+    return number;
+}
+
 // Sets `field` from the property `key` of the selector at `prefix` with
 // `parse`, unless a more specific selector already set it.
 template <typename T>
@@ -135,6 +141,10 @@ Properties::DeviceProperties Properties::LoadDeviceProperties(
         Merge(&merged.advertise_rgb, prefix, "advertise_rgb", get, ParseOptionalBool);
         Merge(&merged.flash_led, prefix, "flash_led", get, ParseLedNames);
         Merge(&merged.black_level, prefix, "black_level", get, ParseBlackLevel);
+        Merge(&merged.focal_length_um, prefix, "focal_length_um", get, ParsePositive);
+        Merge(&merged.pixel_size_nm, prefix, "pixel_size_nm", get, ParsePositive);
+        Merge(&merged.focus_far, prefix, "focus_far", get, ParsePositive);
+        Merge(&merged.focus_near, prefix, "focus_near", get, ParsePositive);
     }
     return merged;
 }

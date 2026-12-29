@@ -291,7 +291,14 @@ drive:
   then up to 4x digital gain. It waits two frames after each change for it
   to show. Without such controls, only digital gain is used.
 
-AE and AWB locks freeze them. Capture modes are picked as for other cameras,
+Auto focus, for sensors with a focus motor (a lens sub-device linked to the
+sensor, `lens-focus` in the device tree): a scan of the motor's range for the
+highest contrast in the focus region, on a trigger or, in the continuous modes,
+when the scene has changed.
+
+AE and AWB locks freeze them. Requests whose outputs are all much smaller than
+the frame (preview next to a full size still capture stream) are processed at a
+half or a quarter of the frame size. Capture modes are picked as for other cameras,
 so preview usually runs from a binned mode; full resolution still captures
 take correspondingly longer.
 
@@ -386,6 +393,9 @@ adb logcat -s MainlineCamera_Discovery
 | `prefer_rgb` | bool | Overrides the global `prefer_rgb`. |
 | `advertise_rgb` | bool | Overrides the global `advertise_rgb`. |
 | `black_level` | int | Black level of a raw Bayer sensor in its bit depth (e.g. `64` of 1023 at 10 bit), for the software ISP. |
+| `focal_length_um` | int | Focal length of the lens in micrometres (e.g. `3850`), reported to apps. |
+| `pixel_size_nm` | int | Pixel size at the largest capture size in nanometres (e.g. `1250`), for the reported sensor size. |
+| `focus_far`, `focus_near` | int | Positions of the focus motor auto focus works between: slightly beyond those focused at infinity and at the closest distance. By default its full range. |
 | `flash_led` | string | The camera's flash LEDs: comma separated LED class device names (`white:flash,yellow:flash`), or `none`. Setting it on any camera turns off the automatic assignment. |
 
 Example: `setprop vendor.camera.device.usb:046d:082d.internal true`

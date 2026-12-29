@@ -78,7 +78,13 @@ std::optional<Metadata> BuildRequestTemplate(const CameraDescription& descriptio
     const auto fps = DefaultFpsRange(description, video);
     m.Set(ANDROID_CONTROL_AE_TARGET_FPS_RANGE, std::vector<int32_t>{fps[0], fps[1]});
 
-    m.SetU8(ANDROID_CONTROL_AF_MODE, ANDROID_CONTROL_AF_MODE_OFF);
+    m.SetU8(ANDROID_CONTROL_AF_MODE,
+            !description.has_auto_focus() ? ANDROID_CONTROL_AF_MODE_OFF
+            : video                       ? ANDROID_CONTROL_AF_MODE_CONTINUOUS_VIDEO
+                                          : ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+    if (description.has_auto_focus()) {
+        m.Set(ANDROID_CONTROL_AF_REGIONS, std::vector<int32_t>{0, 0, 0, 0, 0});
+    }
     m.SetU8(ANDROID_CONTROL_AF_TRIGGER, ANDROID_CONTROL_AF_TRIGGER_IDLE);
 
     m.SetU8(ANDROID_CONTROL_AWB_MODE, ANDROID_CONTROL_AWB_MODE_AUTO);

@@ -114,7 +114,9 @@ CameraDeviceSession::CameraDeviceSession(std::string name,
       buffers_(std::move(buffers)),
       flash_(std::move(flash)),
       capture_(std::move(device), std::move(pipeline),
-               description_->candidate().properties.black_level),
+               description_->candidate().properties.black_level,
+               {description_->candidate().properties.focus_far,
+                description_->candidate().properties.focus_near}),
       flash_control_(flash_ != nullptr) {
     jpeg_context_.characteristics = &description_->characteristics();
     jpeg_context_.make = ::android::base::GetProperty("ro.product.manufacturer", "");
@@ -442,7 +444,20 @@ void CameraDeviceSession::Process(PendingRequest& request, uint8_t pipeline_dept
     LightFlash(flash.lit);
     const ::android::base::Result<int64_t> captured = [&]() -> ::android::base::Result<int64_t> {
         if (auto prepared = capture_.Prepare(parsed); !prepared.ok()) return prepared.error();
-        return capture_.Capture(&frame_, flash.not_before_ns);
+        // How much smaller than the frame the image may be without scaling up
+        // any output.
+        const Rect full = ToCaptureCoordinates(parsed.region, description_->active_array(),
+                                               capture_.size());
+        int max_scale = 4;
+        for (const auto& output : request.outputs) {
+            const Size size = output.stream.size;
+            const Rect crop = CenterCropToAspect(full, size);
+            while (max_scale > 1 &&
+                   (crop.width < size.width * max_scale || crop.height < size.height * max_scale)) {
+                max_scale /= 2;
+            }
+        }
+        return capture_.Capture(&frame_, flash.not_before_ns, max_scale);
     }();
     if (flash.lit && !flash.keep_lit) {
         // Fired for this frame only.
@@ -476,7 +491,7 @@ void CameraDeviceSession::Process(PendingRequest& request, uint8_t pipeline_dept
     if (parsed.black) FillBlack(&frame_);
 
     const Rect region =
-            ToCaptureCoordinates(parsed.region, description_->active_array(), capture_.size());
+            ToCaptureCoordinates(parsed.region, description_->active_array(), frame_.size());
     CaptureResult result;
     result.frameNumber = request.frame_number;
     result.inputBuffer.streamId = -1;
@@ -498,6 +513,10 @@ void CameraDeviceSession::Process(PendingRequest& request, uint8_t pipeline_dept
     Metadata metadata = BuildResult(*request.settings, parsed, timestamp, pipeline_depth);
     metadata.SetU8(ANDROID_CONTROL_AE_STATE, flash.ae_state);
     metadata.SetU8(ANDROID_FLASH_STATE, flash.flash_state);
+    metadata.SetU8(ANDROID_CONTROL_AF_STATE, capture_.auto_focus().state());
+    metadata.SetU8(ANDROID_LENS_STATE, capture_.auto_focus().moving()
+                                               ? ANDROID_LENS_STATE_MOVING
+                                               : ANDROID_LENS_STATE_STATIONARY);
     SendResult(std::move(result), &metadata);
 }
 

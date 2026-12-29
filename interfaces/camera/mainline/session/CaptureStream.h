@@ -12,6 +12,7 @@
 
 #include "convert/Image.h"
 #include "device/StreamPlanner.h"
+#include "isp/AutoFocus.h"
 #include "isp/Isp3A.h"
 #include "isp/SoftIsp.h"
 #include "session/DeviceControls.h"
@@ -28,10 +29,11 @@ class CaptureStream {
     // `pipeline` is set for a sensor behind a media controller; the pipeline
     // is configured before the video node, and the sensor gets the camera
     // controls. Raw Bayer capture modes go through the software ISP, with
-    // `black_level` (see SoftIsp).
+    // `black_level` (see SoftIsp), and `focus_limits` to auto focus.
     CaptureStream(std::unique_ptr<VideoDevice> device,
                   std::unique_ptr<PipelineController> pipeline = nullptr,
-                  std::optional<int> black_level = std::nullopt);
+                  std::optional<int> black_level = std::nullopt,
+                  const AutoFocus::Limits& focus_limits = AutoFocus::Limits());
     ~CaptureStream();
 
     // Sets the capture mode for the next frames. Stops streaming; the next
@@ -47,12 +49,17 @@ class CaptureStream {
     // that fail to decode are skipped, and so are frames that started before
     // `not_before_ns` (CLOCK_MONOTONIC, e.g. before the flash came on).
     // ENODEV means the device is gone.
-    ::android::base::Result<int64_t> Capture(I420Image* image, int64_t not_before_ns = 0);
+    // `max_scale` (1, 2 or 4) allows an image that much smaller than the
+    // frame; only raw capture modes make use of it.
+    ::android::base::Result<int64_t> Capture(I420Image* image, int64_t not_before_ns = 0,
+                                             int max_scale = 1);
 
     void Stop();
 
     // Size of the captured frames.
     Size size() const { return frame_size_; }
+
+    const AutoFocus& auto_focus() const { return auto_focus_; }
 
   private:
     std::unique_ptr<VideoDevice> device_;
@@ -62,6 +69,7 @@ class CaptureStream {
     // For raw Bayer capture modes.
     SoftIsp isp_;
     Isp3A isp_3a_;
+    AutoFocus auto_focus_;
     bool raw_ = false;
     // Differs from the mode's size when a pipeline stage scales.
     Size frame_size_;
